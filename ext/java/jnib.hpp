@@ -297,7 +297,6 @@ namespace gcrypt::jniOM::from
             env->DeleteLocalRef(clazz);
             return nullptr;
         }
-
         jfieldID fid_identityKey    = env->GetFieldID(clazz, "identityKey", "L" JNI_key_pair_CLASSNAME_MAPPING ";");
         jfieldID fid_signedPreKey   = env->GetFieldID(clazz, "signedPreKey", "L" JNI_key_pair_CLASSNAME_MAPPING ";");
         jfieldID fid_quantumPreKey  = env->GetFieldID(clazz, "quantumPreKey", "L" JNI_key_pair_CLASSNAME_MAPPING ";");
@@ -327,7 +326,6 @@ namespace gcrypt::jniOM::from
         env->DeleteLocalRef(clazz);
         return obj;
     }
-
     jobject refill_payload(JNI_PCONTEXT, const gcrypt::pqxdh::refill_payload& payload)
     {
         const jclass clazz = env->FindClass(JNI_refill_payload_CLASSNAME_MAPPING);
@@ -370,8 +368,7 @@ namespace gcrypt::jniOM::from
         return obj;
     }
 
-    template<std::size_t _OneTimePreKeyCount>
-    jobject public_server_payload(JNI_PCONTEXT, const gcrypt::pqxdh::public_server_payload<_OneTimePreKeyCount>& payload)
+    jobject public_server_payload(JNI_PCONTEXT, const gcrypt::pqxdh::public_server_payload& payload)
     {
         const jclass clazz = env->FindClass(JNI_public_server_payload_CLASSNAME_MAPPING);
         if (!clazz) return nullptr;
@@ -505,6 +502,104 @@ namespace gcrypt::jniOM::to
         ret.identifier = static_cast<uint32_t>(id);
         ret.signature = *sigOpt;
         return ret;
+    }
+    /// @brief GcryptIdKey[] (Java) -> std::vector<idkey<_Bytes>>
+    template<std::size_t _Bytes>
+    std::optional<std::vector<gcrypt::idkey<_Bytes>>>
+    to_id_key_vector(JNI_PCONTEXT, jobjectArray array)
+    {
+        std::vector<gcrypt::idkey<_Bytes>> out;
+        if (!array) return out;
+
+        const jsize len = env->GetArrayLength(array);
+        out.reserve(static_cast<std::size_t>(len));
+
+        for (jsize i = 0; i < len; ++i)
+        {
+            detail::local_ref elem(env, env->GetObjectArrayElement(array, i));
+            if (!elem) return std::nullopt;
+
+            auto k = to_id_key<_Bytes>(JNI_CONTEXT, elem.get());
+            if (!k) return std::nullopt;
+
+            out.push_back(std::move(*k));
+        }
+        return out;
+    }
+
+    /// @brief GcryptSidKey[] (Java) -> std::vector<sidkey<_Bytes, _SigBytes>>
+    template<std::size_t _Bytes, std::size_t _SigBytes>
+    std::optional<std::vector<gcrypt::sidkey<_Bytes, _SigBytes>>>
+    to_sid_key_vector(JNI_PCONTEXT, jobjectArray array)
+    {
+        std::vector<gcrypt::sidkey<_Bytes, _SigBytes>> out;
+        if (!array) return out;
+
+        const jsize len = env->GetArrayLength(array);
+        out.reserve(static_cast<std::size_t>(len));
+
+        for (jsize i = 0; i < len; ++i)
+        {
+            detail::local_ref elem(env, env->GetObjectArrayElement(array, i));
+            if (!elem) return std::nullopt;
+
+            auto k = to_sid_key<_Bytes, _SigBytes>(JNI_CONTEXT, elem.get());
+            if (!k) return std::nullopt;
+
+            out.push_back(std::move(*k));
+        }
+        return out;
+    }
+    std::optional<local_key_bundle> local_bundle(JNI_PCONTEXT, jobject jlkb)
+    {
+        if (!jlkb) return std::nullopt;
+
+        jclass clazz = env->GetObjectClass(jlkb);
+        if (!clazz) return std::nullopt;
+
+        jfieldID fid_identityKey    = env->GetFieldID(clazz, "identityKey",        "L" JNI_key_pair_CLASSNAME_MAPPING ";");
+        jfieldID fid_signedPreKey   = env->GetFieldID(clazz, "signedPreKey",       "L" JNI_key_pair_CLASSNAME_MAPPING ";");
+        jfieldID fid_quantumPreKey  = env->GetFieldID(clazz, "quantumPreKey",      "L" JNI_key_pair_CLASSNAME_MAPPING ";");
+        jfieldID fid_oneTimePreKeys = env->GetFieldID(clazz, "oneTimePreKeys",     "L" JAVA_MAP_PATH ";");
+        jfieldID fid_oneTimeQuantum = env->GetFieldID(clazz, "oneTimeQuantumKeys", "L" JAVA_MAP_PATH ";");
+        env->DeleteLocalRef(clazz);
+
+        if (!fid_identityKey || !fid_signedPreKey || !fid_quantumPreKey ||
+            !fid_oneTimePreKeys || !fid_oneTimeQuantum)
+            return std::nullopt;
+
+        jobject jIdentity = env->GetObjectField(jlkb, fid_identityKey);
+        auto identity = to_key_pair<xckeypair>(JNI_CONTEXT, jIdentity);
+        if (jIdentity) env->DeleteLocalRef(jIdentity);
+        if (!identity) return std::nullopt;
+
+        jobject jSigned = env->GetObjectField(jlkb, fid_signedPreKey);
+        auto signedPk = to_key_pair<xcikeypair>(JNI_CONTEXT, jSigned);
+        if (jSigned) env->DeleteLocalRef(jSigned);
+        if (!signedPk) return std::nullopt;
+
+        jobject jQuantum = env->GetObjectField(jlkb, fid_quantumPreKey);
+        auto quantum = to_key_pair<qikeypair>(JNI_CONTEXT, jQuantum);
+        if (jQuantum) env->DeleteLocalRef(jQuantum);
+        if (!quantum) return std::nullopt;
+
+        jobject jOtpk = env->GetObjectField(jlkb, fid_oneTimePreKeys);
+        auto otpks = to_key_pair_map<xcikeypair>(JNI_CONTEXT, jOtpk);
+        if (jOtpk) env->DeleteLocalRef(jOtpk);
+        if (!otpks) return std::nullopt;
+
+        jobject jOtqk = env->GetObjectField(jlkb, fid_oneTimeQuantum);
+        auto otqks = to_key_pair_map<qikeypair>(JNI_CONTEXT, jOtqk);
+        if (jOtqk) env->DeleteLocalRef(jOtqk);
+        if (!otqks) return std::nullopt;
+
+        return local_key_bundle{
+            std::move(*identity),
+            std::move(*signedPk),
+            std::move(*quantum),
+            std::move(*otpks),
+            std::move(*otqks)
+        };
     }
     
 }

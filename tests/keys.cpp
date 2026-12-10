@@ -12,8 +12,8 @@ bool testSignatures()
         auto alice_keys = pqxdh::make_lkb(0), bob_keys = pqxdh::make_lkb(1);
 
         constexpr uint32_t pks = 1;
-        auto alice_payload = pqxdh::make_server_payload<pks>(0, alice_keys);
-        auto bob_payload   = pqxdh::make_server_payload<pks>(1, bob_keys);
+        auto alice_payload = pqxdh::make_server_payload(0, alice_keys, pks);
+        auto bob_payload   = pqxdh::make_server_payload(1, bob_keys, pks);
         
         constexpr auto bobID = "bob", aliceID = "alice";
 

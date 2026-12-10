@@ -243,6 +243,80 @@ namespace gcrypt::jniOM::to
             .oneTimePreKey = oneTimePreKeyOpt
         };
     }
+    // ---- structure mapper ------------------------------------------------------
+
+    std::optional<gcrypt::pqxdh::public_server_payload>
+    public_server_payload(JNI_PCONTEXT, jobject jPayload)
+    {
+        if (!jPayload) return std::nullopt;
+
+        detail::local_ref clazz(env, env->GetObjectClass(jPayload));
+        if (!clazz) return std::nullopt;
+
+        jfieldID fid_registration   = env->GetFieldID(clazz.cls(), "registration",  "I");
+        jfieldID fid_deviceId       = env->GetFieldID(clazz.cls(), "deviceId",      "I");
+        jfieldID fid_identityKey    = env->GetFieldID(clazz.cls(), "identityKey",   "[B");
+        jfieldID fid_signedPreKey   = env->GetFieldID(clazz.cls(), "signedPreKey",  "L" JNI_sid_key_CLASSNAME_MAPPING ";");
+        jfieldID fid_quantumPreKey  = env->GetFieldID(clazz.cls(), "quantumPreKey", "L" JNI_sid_key_CLASSNAME_MAPPING ";");
+        jfieldID fid_oneTimePreKeys = env->GetFieldID(clazz.cls(), "oneTimePreKeys",
+                                                    "[L" JNI_id_key_CLASSNAME_MAPPING ";");
+        jfieldID fid_signedOneTimeQuantumPreKeys = env->GetFieldID(clazz.cls(), "signedOneTimeQuantumPreKeys",
+                                                    "[L" JNI_sid_key_CLASSNAME_MAPPING ";");
+
+        if (!fid_registration || !fid_deviceId || !fid_identityKey || !fid_signedPreKey ||
+            !fid_quantumPreKey || !fid_oneTimePreKeys || !fid_signedOneTimeQuantumPreKeys)
+            return std::nullopt;
+
+        gcrypt::pqxdh::public_server_payload payload{};
+
+        payload.registration = static_cast<decltype(payload.registration)>(
+            env->GetIntField(jPayload, fid_registration));
+        payload.deviceId = static_cast<decltype(payload.deviceId)>(
+            env->GetIntField(jPayload, fid_deviceId));
+
+        // Identity key
+        detail::local_ref jIdentity(env, env->GetObjectField(jPayload, fid_identityKey));
+        auto identity = to_key<typebytes(gcrypt::xckey)>(
+            JNI_CONTEXT, static_cast<jbyteArray>(jIdentity.get()));
+        if (!identity) return std::nullopt;
+        payload.identityKey = *identity;
+
+        // Signed prekey (xcsikey)
+        detail::local_ref jSigned(env, env->GetObjectField(jPayload, fid_signedPreKey));
+        auto signedPk = to_sid_key<
+            varbytes(gcrypt::xcsikey::data),
+            varbytes(gcrypt::xcsikey::signature)
+        >(JNI_CONTEXT, jSigned.get());
+        if (!signedPk) return std::nullopt;
+        payload.signedPreKey = *signedPk;
+
+        // Signed quantum prekey (qsidkey)
+        detail::local_ref jQuantum(env, env->GetObjectField(jPayload, fid_quantumPreKey));
+        auto quantumPk = to_sid_key<
+            varbytes(gcrypt::qsidkey::data),
+            varbytes(gcrypt::qsidkey::signature)
+        >(JNI_CONTEXT, jQuantum.get());
+        if (!quantumPk) return std::nullopt;
+        payload.quantumPreKey = *quantumPk;
+
+        // One-time prekeys (xcikey[])
+        detail::local_ref jOtpks(env, env->GetObjectField(jPayload, fid_oneTimePreKeys));
+        auto otpks = to_id_key_vector<varbytes(gcrypt::xcikey::data)>(
+            JNI_CONTEXT, static_cast<jobjectArray>(jOtpks.get()));
+        if (!otpks) return std::nullopt;
+        payload.oneTimePreKeys = std::move(*otpks);
+
+        // Signed one-time quantum prekeys (qsidkey[])
+        detail::local_ref jOtqks(env, env->GetObjectField(jPayload, fid_signedOneTimeQuantumPreKeys));
+        auto otqks = to_sid_key_vector<
+            varbytes(gcrypt::qsidkey::data),
+            varbytes(gcrypt::qsidkey::signature)
+        >(JNI_CONTEXT, static_cast<jobjectArray>(jOtqks.get()));
+        if (!otqks) return std::nullopt;
+        payload.signedOneTimeQuantumPreKeys = std::move(*otqks);
+
+        return payload;
+    }
     std::optional<initial_message_handshake> initial_handshake(
             JNI_PCONTEXT, 
             jobject jHandshake)
@@ -322,7 +396,7 @@ GCRYPT_LIB_JNI_FUNC(makeLocalKeyBundle)(JNI_ENTRY_PCONTEXT, jint deviceId)
     uint32_t udId = static_cast<uint32_t>(deviceId);
     local_key_bundle kbundle = make_lkb(udId);
 
-    gcrypt::jni::_GlobalSession = std::make_unique<gcrypt::jni::jni_session>(kbundle);
+    JNI_SESSION = std::make_unique<gcrypt::jni::jni_session>(kbundle);
     return gcrypt::jniOM::from::local_key_bundle(JNI_CONTEXT, kbundle);
 }
 
@@ -337,6 +411,16 @@ GCRYPT_LIB_JNI_FUNC(refill)(JNI_ENTRY_PCONTEXT, jint numKeys)
     auto payload = refill(JNI_SESSION->IdentityKey.Private, count);
 
     return gcrypt::jniOM::from::refill_payload(JNI_CONTEXT, payload);
+}
+/// @brief Makes a payload that can be sent to the server for initializing this device.
+GCRYPT_JNI_FUNC_SIG(jobject, gcrypt::pqxdh::public_server_payload)
+GCRYPT_LIB_JNI_FUNC(makeServerPayload)(JNI_ENTRY_PCONTEXT, JNI_OBJECT_REF(gcrypt::pqxdh::local_key_bundle) keyBundle)
+{
+    
+
+    gcrypt::pqxdh::public_server_payload psp = gcrypt::pqxdh::make_server_payload(deviceId, lkb, )
+
+    return gcrypt::jniOM::from::public_server_payload(JNI_CONTEXT, psp);
 }
 
 

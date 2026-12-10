@@ -16,8 +16,6 @@ namespace gcrypt::pqxdh
     };
 
     /// @brief A payload sent to the server to register a devices keys. Note that all keys below are PUBLIC.
-    /// @tparam _OneTimePreKeyCount the amount of one time pre keys you want to give to the server.
-    template<std::size_t _OneTimePreKeyCount>
     struct public_server_payload
     {
         #define GCRYPT_MAX_REGISTRATION_VALUE 16380
@@ -27,9 +25,9 @@ namespace gcrypt::pqxdh
         xcsikey    signedPreKey; // x curve sig+id key
         qpubsidkey quantumPreKey; // quantum public sig+id key
 
-        std::array<xcikey, _OneTimePreKeyCount>
+        std::vector<xcikey>
                                   oneTimePreKeys;
-        std::array<qsidkey, _OneTimePreKeyCount>
+        std::vector<qsidkey>
                                   signedOneTimeQuantumPreKeys;
     };
     
@@ -145,30 +143,29 @@ namespace gcrypt::pqxdh
     refill_payload refill(const xckey& privIdentityKey, uint32_t Count);
 
     /// @brief Creates a server welcome payload with everything it needs to setup encryption.
-    /// @tparam _OneTimePreKeyCount 
     /// @param keys 
     /// @return The created payload
-    template<std::size_t _OneTimePreKeyCount>
-    public_server_payload<_OneTimePreKeyCount> make_server_payload(uint32_t deviceId, const local_key_bundle& keys)
+    public_server_payload make_server_payload(uint32_t deviceId, const local_key_bundle& keys, uint32_t oneTimePreKeyCount)
     {
         const key<64> Z_SPK   = keygen::random<64>();
         const key<64> Z_PQSPK = keygen::random<64>();
     
         uint32_t registration = randombytes_uniform(GCRYPT_MAX_REGISTRATION_VALUE) + 1;
 
-        std::array<xcikey, _OneTimePreKeyCount> pOtpk;
-        std::array<qsidkey, _OneTimePreKeyCount> pOtQpk;
+        std::vector<xcikey> pOtpk;
+        pOtpk.reserve(oneTimePreKeyCount);
+        std::vector<qsidkey> pOtQpk;
+        pOtQpk.reserve(oneTimePreKeyCount);
         
         auto pkiter  = keys.OneTimePreKeys.begin();
         auto pkqiter = keys.OneTimeQuantumKeys.begin();
-        for (std::size_t i = 0; i < _OneTimePreKeyCount; i++)
+        for (std::size_t i = 0; i < oneTimePreKeyCount; i++)
         {
             const auto& [pkid, okey] = *pkiter;
-            pOtpk[i] = xcikey
-            {
+            pOtpk.push_back(xcikey{
                 .data        = okey.Public,
                 .identifier  = okey.Public.identifier,
-            };
+            });
 
             const auto& [pqkid, qkey] = *pkqiter;
             const key<64> Z_N   = keygen::random<64>();
@@ -178,7 +175,7 @@ namespace gcrypt::pqxdh
             k.identifier = qkey.Public.identifier;
             k.signature  = XedDSA::sign32(keys.IdentityKey.Private, qkey.Public.data, Z_N);
 
-            pOtQpk[i] = std::move(k);
+            pOtQpk.push_back(std::move(k));
 
             pkiter++;
             pkqiter++;
@@ -202,7 +199,7 @@ namespace gcrypt::pqxdh
             Z_PQSPK
         );
 
-        return public_server_payload<_OneTimePreKeyCount>
+        return public_server_payload
         {
             .registration = registration,
             .deviceId     = deviceId,
